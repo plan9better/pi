@@ -74,6 +74,12 @@ export type PackageSource =
 			themes?: string[];
 	  };
 
+export interface ExtensionSecuritySettings {
+	ignoreScripts?: boolean; // default: true — blocks postinstall/preinstall hooks
+	minReleaseAgeDays?: number; // default: 0 (off). npm 9+ refuses packages published < N days ago
+	audit?: boolean; // default: false — run npm audit after each install and print warnings
+}
+
 export interface Settings {
 	lastChangelogVersion?: string;
 	defaultProvider?: string;
@@ -113,6 +119,7 @@ export interface Settings {
 	sessionDir?: string; // Custom session storage directory (same format as --session-dir CLI flag)
 	httpIdleTimeoutMs?: number; // HTTP header/body idle timeout in milliseconds; 0 disables it
 	websocketConnectTimeoutMs?: number; // WebSocket connect/open handshake timeout in milliseconds; 0 disables it
+	extensionSecurity?: ExtensionSecuritySettings;
 }
 
 /** Deep merge settings: project/overrides take precedence, nested objects merge recursively */
@@ -1087,5 +1094,9 @@ export class SettingsManager {
 		this.globalSettings.warnings = { ...warnings };
 		this.markModified("warnings");
 		this.save();
+	}
+
+	getExtensionSecurity(): ExtensionSecuritySettings {
+		return this.settings.extensionSecurity ?? {};
 	}
 }

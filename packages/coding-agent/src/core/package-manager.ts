@@ -245,7 +245,7 @@ function addIgnoreRules(ig: IgnoreMatcher, dir: string, rootDir: string): void {
 			if (patterns.length > 0) {
 				ig.add(patterns);
 			}
-		} catch {}
+		} catch { }
 	}
 }
 
@@ -1090,7 +1090,7 @@ export class DefaultPackageManager implements PackageManager {
 						await this.updateGit(entry.parsed, entry.scope);
 					}),
 			);
-			tasks.push(this.runWithConcurrency(gitTasks, GIT_UPDATE_CONCURRENCY).then(() => {}));
+			tasks.push(this.runWithConcurrency(gitTasks, GIT_UPDATE_CONCURRENCY).then(() => { }));
 		}
 
 		await Promise.all(tasks);
@@ -1525,7 +1525,7 @@ export class DefaultPackageManager implements PackageManager {
 				],
 			};
 		} catch {
-			await this.runCommand("git", ["remote", "set-head", "origin", "-a"], { cwd: installedPath }).catch(() => {});
+			await this.runCommand("git", ["remote", "set-head", "origin", "-a"], { cwd: installedPath }).catch(() => { });
 			const head = await this.runCommandCapture("git", ["rev-parse", "origin/HEAD"], {
 				cwd: installedPath,
 				timeoutMs: NETWORK_TIMEOUT_MS,
@@ -1731,6 +1731,41 @@ export class DefaultPackageManager implements PackageManager {
 		const installRoot = this.getNpmInstallRoot(scope, temporary);
 		this.ensureNpmProject(installRoot);
 		await this.runNpmCommand(this.getNpmInstallArgs([source.spec], installRoot));
+
+		if (!temporary && (this.settingsManager.getExtensionSecurity().audit ?? true)) {
+			try {
+				const npmCommand = this.getNpmCommand();
+				const output = await this.runCommandCapture(
+					npmCommand.command,
+					[...npmCommand.args, "audit", "--prefix", installRoot, "--json"],
+				);
+				this.emitAuditWarnings(output, source.name);
+			} catch (err) {
+				this.emitProgress({
+					type: "error",
+					action: "install",
+					source: source.name,
+					message: `npm audit failed for ${source.name}: ${err instanceof Error ? err.message : String(err)}`,
+				});
+			}
+		}
+	}
+
+	private emitAuditWarnings(auditJson: string, packageName: string): void {
+		const report = JSON.parse(auditJson) as {
+			vulnerabilities?: Record<string, { severity: string; via: unknown[] }>;
+			metadata?: { vulnerabilities?: Record<string, number> };
+		};
+		const counts = report.metadata?.vulnerabilities ?? {};
+		const high = (counts.high ?? 0) + (counts.critical ?? 0);
+		if (high > 0) {
+			this.emitProgress({
+				type: "error",
+				action: "install",
+				source: packageName,
+				message: `npm audit found ${high} high/critical vulnerabilities in ${packageName} dependencies. Run: npm audit --prefix ~/.pi/agent/npm`,
+			});
+		}
 	}
 
 	private async uninstallNpm(source: NpmSource, scope: SourceScope): Promise<void> {
@@ -1869,6 +1904,16 @@ export class DefaultPackageManager implements PackageManager {
 			const pkgJson = { name: "pi-extensions", private: true };
 			writeFileSync(packageJsonPath, JSON.stringify(pkgJson, null, 2), "utf-8");
 		}
+
+		const security = this.settingsManager.getExtensionSecurity();
+		const ignoreScripts = security.ignoreScripts ?? true;
+		const minAge = security.minReleaseAgeDays ?? 7;
+		const lines = [
+			"save-exact=true",
+			`ignore-scripts=${ignoreScripts}`,
+			...(minAge > 0 ? [`min-release-age=${minAge}`] : []),
+		];
+		writeFileSync(join(installRoot, ".npmrc"), lines.join("\n") + "\n", "utf-8");
 	}
 
 	private ensureGitIgnore(dir: string): void {
@@ -1904,7 +1949,8 @@ export class DefaultPackageManager implements PackageManager {
 			this.globalNpmRoot = this.runNpmCommandSync(["root", "-g"]).trim();
 		}
 		this.globalNpmRootCommandKey = commandKey;
-		return this.globalNpmRoot;
+		// biome-ignore lint/style/noNonNullAssertion: just assigned above
+		return this.globalNpmRoot!;
 	}
 
 	private getPnpmGlobalPackagePath(packageName: string): string | undefined {
@@ -2476,9 +2522,9 @@ export class DefaultPackageManager implements PackageManager {
 			const timeout =
 				typeof options?.timeoutMs === "number"
 					? setTimeout(() => {
-							timedOut = true;
-							child.kill();
-						}, options.timeoutMs)
+						timedOut = true;
+						child.kill();
+					}, options.timeoutMs)
 					: undefined;
 
 			child.stdout?.on("data", (data) => {
